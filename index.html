@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>obfuscate Velz v1</title>
+
+<style>
+body{
+    margin:0;
+    background:#0a0a0a;
+    color:#fff;
+    font-family:Consolas;
+}
+
+/* WINDOW */
+.window{
+    width:95%;
+    max-width:900px;
+    margin:20px auto;
+    background:#111;
+    border:1px solid #222;
+    border-radius:8px;
+    overflow:hidden;
+}
+
+/* TOP */
+.topbar{
+    background:#0f0f0f;
+    padding:10px;
+    border-bottom:1px solid #222;
+    color:#aaa;
+    font-size:14px;
+}
+
+/* INPUT */
+textarea{
+    width:100%;
+    border:none;
+    outline:none;
+    resize:none;
+    padding:10px;
+    font-family:Consolas;
+}
+
+#input{
+    height:150px;
+    background:#0d0d0d;
+    color:#ffffff;
+}
+
+#output{
+    height:140px;
+    background:#080808;
+    color:#ffffff;
+}
+
+/* BAR */
+.bar{
+    display:flex;
+    gap:5px;
+    padding:8px;
+    background:#0f0f0f;
+    border-top:1px solid #222;
+}
+
+button{
+    flex:1;
+    padding:8px;
+    background:#151515;
+    color:#fff;
+    border:1px solid #333;
+    border-radius:4px;
+    cursor:pointer;
+}
+
+button:hover{
+    background:#1f1f1f;
+}
+
+select{
+    margin:8px;
+    background:#111;
+    color:#fff;
+    border:1px solid #333;
+}
+
+/* STATUS */
+.status{
+    padding:5px 10px;
+    font-size:12px;
+    color:#aaa;
+}
+
+/* TOAST */
+#toast{
+    position:fixed;
+    bottom:20px;
+    left:50%;
+    transform:translateX(-50%);
+    background:#111;
+    padding:10px 20px;
+    border-radius:6px;
+    opacity:0;
+    transition:0.3s;
+}
+</style>
+
+</head>
+<body>
+
+<div class="window">
+
+<div class="topbar">Velz obfuscate</div>
+
+<select id="layerType">
+<option value="normal">Normal</option>
+<option value="wrap">Wrap</option>
+<option value="hex">Hex</option>
+</select>
+
+<textarea id="input"></textarea>
+
+<div class="bar">
+<button onclick="run()">EXECUTE</button>
+<button onclick="copyOut()">COPY</button>
+<button onclick="clearAll()">CLEAR</button>
+<button onclick="uploadPaste()">UPLOAD</button>
+</div>
+
+<textarea id="output" readonly placeholder="Output..."></textarea>
+
+<div class="status" id="status">Ready</div>
+
+</div>
+
+<div id="toast"></div>
+
+<script>
+
+// DEBUG
+window.onerror = e => alert("Error: "+e)
+
+// TOAST
+function toast(msg){
+    let t=document.getElementById("toast")
+    t.innerText=msg
+    t.style.opacity=1
+    setTimeout(()=>t.style.opacity=0,2000)
+}
+
+// RANDOM
+function rand(a,b){
+    return Math.floor(Math.random()*(b-a+1))+a
+}
+
+// OPCODE
+function genMap(){
+    return {
+        LOADK: rand(10,50),
+        PRINT: rand(60,100)
+    }
+}
+
+// TRANSLATE
+function translate(code,map){
+    let bc=[]
+    code.split("\n").forEach(line=>{
+        let p=line.match(/print\(["'](.*?)["']\)/)
+        if(p){
+            bc.push([map.LOADK,0,p[1]])
+            bc.push([map.PRINT,0,""])
+        }
+    })
+
+    // dummy biar panjang
+    for(let i=0;i<10;i++){
+        bc.push([rand(200,500),rand(0,5),"junk"])
+    }
+
+    return bc
+}
+
+// BYTECODE
+function buildBytecode(bc){
+    return bc.map(x=>x.join("|")).join(";")+";"
+}
+
+// VM
+function buildVM(bytecode,map){
+return `
+local bc="${bytecode}"
+local R={}
+for inst in string.gmatch(bc,"([^;]+)") do
+ local a,b,c=inst:match("([^|]+)|([^|]+)|([^|]+)")
+ if tonumber(a)==${map.LOADK} then
+  R[tonumber(b)]=c
+ elseif tonumber(a)==${map.PRINT} then
+  print(R[tonumber(b)])
+ end
+end
+`
+}
+
+// LAYER SYSTEM
+function layer(str,type){
+
+    // NORMAL
+    if(type==="normal"){
+        return 'loadstring("' + atob(str) + '")()'
+    }
+
+    // WRAP
+    if(type==="wrap"){
+        return "(function() " + atob(str) + " end)()"
+    }
+
+    // HEX (panjang)
+    if(type==="hex"){
+        let raw = atob(str)
+        let hex = ""
+
+        for(let i=0;i<raw.length;i++){
+            hex += "\\" + raw.charCodeAt(i).toString(16)
+        }
+
+        return 'loadstring("' + hex + '")()'
+    }
+
+    return str
+}
+
+// MAIN
+function run(){
+    let input=document.getElementById("input").value
+    let output=document.getElementById("output")
+    let type=document.getElementById("layerType").value
+
+    if(!input.trim()){
+        alert("Isi script dulu")
+        return
+    }
+
+    let map=genMap()
+    let bc=translate(input,map)
+
+    if(bc.length===0){
+        alert("Script tidak dikenali")
+        return
+    }
+
+    let vm=buildVM(buildBytecode(bc),map)
+
+    let current=vm
+
+    for(let i=0;i<2;i++){
+        current=layer(btoa(current),type)
+        current="--"+Math.random()+"\\n"+current
+    }
+
+    output.value=current
+
+    setStatus("Executed ✔")
+    toast("Done")
+}
+
+// COPY
+function copyOut(){
+    let text=document.getElementById("output").value
+    navigator.clipboard.writeText(text)
+    setStatus("Copied")
+    toast("Copied")
+}
+
+// CLEAR
+function clearAll(){
+    document.getElementById("input").value=""
+    document.getElementById("output").value=""
+    setStatus("Cleared")
+}
+
+// STATUS
+function setStatus(s){
+    document.getElementById("status").innerText=s
+}
+
+// UPLOAD
+async function uploadPaste(){
+    let content = document.getElementById("output").value;
+
+    if(!content){
+        toast("No output");
+        return;
+    }
+
+    try{
+        let res = await fetch("https://pastefy.app/api/v2/paste", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer fPlCgbfjhmSYOvHipB8FTjHJMG0LPoyuWR6aVCFtQCibLdRCNTnjqW15FKrg"
+            },
+            body: JSON.stringify({
+                content: content,
+                visibility: "UNLISTED"
+            })
+        });
+
+        console.log("STATUS:", res.status);
+
+        let text = await res.text();
+        console.log("RAW RESPONSE:", text);
+
+        if(!res.ok){
+            throw "HTTP ERROR: " + text;
+        }
+
+        let data;
+        try{
+            data = JSON.parse(text);
+        }catch{
+            throw "Invalid JSON response";
+        }
+
+        if(data && data.id){
+            let url = "https://pastefy.app/" + data.id;
+
+            await navigator.clipboard.writeText(url);
+            window.open(url, "_blank");
+
+            toast("Uploaded ✅");
+            setStatus("Uploaded ✔");
+        } else {
+            throw "No ID returned";
+        }
+
+    } catch(e){
+        console.error("UPLOAD ERROR:", e);
+
+        await navigator.clipboard.writeText(content);
+        toast("Upload gagal → copied ❌");
+        setStatus("Upload Failed ❌");
+    }
+}
+
+</script>
+
+</body>
+</html>
